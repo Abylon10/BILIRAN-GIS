@@ -28,12 +28,16 @@
 // print-only page for that one report and calls the browser's own
 // print() on it — see downloadReportPdf() below. No new dependency: the
 // admin's print dialog is the PDF generator, via its "Save as PDF"
-// destination.
+// destination. Besides the same rain/duration/weighting/alert-count
+// summary the on-screen card shows, the PDF also lists which barangay per
+// municipality landed at each risk level (breakdownSectionsHtml(), from
+// `details.barangayBreakdown` — see that field's own comment in
+// lib/activityLog.ts for why it's optional).
 
 'use client'
 
 import { useEffect, useState } from 'react'
-import { loadActivityLogs, type ActivityLogEntry, type SimulationRunDetails } from '@/lib/activityLog'
+import { loadActivityLogs, type ActivityLogEntry, type BarangayRiskEntry, type SimulationRunDetails } from '@/lib/activityLog'
 import { urgencyTierColor, type FsiLabel } from '@/lib/dashboardData'
 import { WEIGHT_SCHEME_LABEL } from '@/lib/fsiFactorData'
 
@@ -63,6 +67,47 @@ function isSimulationRun(e: ActivityLogEntry): e is SimulationRunEntry {
 // email's HTML body, so the same care applies.
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+}
+
+// Most-severe-first — a risk report leads with what needs attention, not
+// the on-screen summary grid's ascending ALERT_LABELS order.
+const BREAKDOWN_ORDER: FsiLabel[] = ['Very High', 'High', 'Moderate', 'Low', 'Very Low']
+
+// Groups one run's per-barangay results into "<label> (<count>)" sections,
+// each listing every municipality that has a barangay at that level with
+// its own barangay names — the answer to "which barangay per municipality
+// is at this level of risk," not just the aggregate count the on-screen
+// card already shows. `breakdown` is undefined for a report saved before
+// this field existed (see SimulationRunDetails' own comment) — rendered
+// as a plain note instead of silently showing nothing.
+function breakdownSectionsHtml(breakdown: BarangayRiskEntry[] | undefined): string {
+  if (!breakdown || breakdown.length === 0) {
+    return `<p style="font-size:12px;color:#888;margin-top:8px;">Per-barangay breakdown not available for this saved report.</p>`
+  }
+
+  let html = ''
+  for (const label of BREAKDOWN_ORDER) {
+    const entries = breakdown.filter((b) => b.label === label)
+    if (entries.length === 0) continue
+
+    const byMuni = new Map<string, string[]>()
+    for (const e of entries) {
+      const names = byMuni.get(e.municipality) ?? []
+      names.push(e.name)
+      byMuni.set(e.municipality, names)
+    }
+
+    html += `<h2 style="font-size:14px;margin:18px 0 6px 0;color:${urgencyTierColor(label)};">${escapeHtml(label)} (${entries.length})</h2>`
+    for (const muni of [...byMuni.keys()].sort()) {
+      const names = byMuni
+        .get(muni)!
+        .sort()
+        .map((n) => escapeHtml(n))
+        .join(', ')
+      html += `<div style="font-size:12px;line-height:1.5;margin-bottom:4px;"><b>${escapeHtml(muni)}:</b> ${names}</div>`
+    }
+  }
+  return html
 }
 
 // "Download PDF" opens a clean, single-report printable page in a new tab
@@ -101,6 +146,7 @@ function downloadReportPdf(entry: SimulationRunEntry) {
   .row b { color: #111; }
   table { border-collapse: collapse; width: 100%; max-width: 360px; }
   td { padding: 6px 10px; border-bottom: 1px solid #ddd; font-size: 13px; }
+  .section-heading { font-size: 14px; margin: 28px 0 10px 0; border-top: 1px solid #ddd; padding-top: 16px; }
   .foot { margin-top: 32px; font-size: 11px; color: #888; }
 </style>
 </head>
@@ -113,6 +159,8 @@ function downloadReportPdf(entry: SimulationRunEntry) {
     <div>Weighting: <b>${escapeHtml(WEIGHT_SCHEME_LABEL[d.scheme])}</b></div>
   </div>
   <table><tbody>${rows}</tbody></table>
+  <h2 class="section-heading">Barangay risk breakdown, by municipality</h2>
+  ${breakdownSectionsHtml(d.barangayBreakdown)}
   <div class="foot">Biliran Flood Risk Monitor &mdash; Simulation Report, generated ${escapeHtml(new Date().toLocaleString())}</div>
   <script>
     window.onload = function () { window.print(); };

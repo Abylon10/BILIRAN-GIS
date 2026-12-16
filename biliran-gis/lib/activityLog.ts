@@ -13,6 +13,17 @@ import { supabase } from './supabase'
 import type { FsiLabel } from './dashboardData'
 import type { WeightScheme } from './fsiFactorData'
 
+// One barangay's simulated risk level for this run, plus enough context
+// (name, municipality) to print a "which barangay per municipality is at
+// this level" breakdown without a second fetch — AdminReportsTab.tsx's
+// downloadReportPdf groups these by label, then by municipality.
+export interface BarangayRiskEntry {
+  key: string
+  name: string
+  municipality: string
+  label: FsiLabel
+}
+
 // The structured payload a 'simulation_run' row's `details` column holds —
 // everything SimulationModePanel.tsx needs to reload the exact same
 // scenario into its own form (see its own `prefillTrigger` prop), plus the
@@ -25,6 +36,11 @@ export interface SimulationRunDetails {
   scheme: WeightScheme
   scenarioName: string
   alertCounts: Record<FsiLabel, number>
+  // Optional — added after alertCounts already existed, so a row saved
+  // before this field existed just omits it rather than needing a
+  // backfill. AdminReportsTab.tsx's downloadReportPdf shows a plain
+  // "not available" note instead of a breakdown for those older rows.
+  barangayBreakdown?: BarangayRiskEntry[]
 }
 
 // The structured payload an 'invitation_created' row's `details` column

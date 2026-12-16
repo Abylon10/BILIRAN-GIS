@@ -32,8 +32,9 @@
 // visible confirmation a save had actually happened, and quick
 // exploratory taps were being saved just as permanently as a deliberately
 // named scenario). `lastRun` snapshots exactly what the last completed
-// run showed (params/scheme/scenarioName/alertCounts, at the moment it
-// finished) — Save always saves that snapshot, not whatever the form
+// run showed (params/scheme/scenarioName/alertCounts/barangayBreakdown,
+// at the moment it finished) — Save always saves that snapshot, not
+// whatever the form
 // fields currently hold if the admin has since changed them without
 // re-running. `saveState` tracks 'idle' | 'saving' | 'saved' | 'error' so
 // the button can show real confirmation (or a real failure) instead of
@@ -43,12 +44,12 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Barangay, FsiLabel } from '@/lib/dashboardData'
-import { urgencyTierColor } from '@/lib/dashboardData'
+import { loadBarangays, urgencyTierColor } from '@/lib/dashboardData'
 import { loadBasinHydrographs, hydrographForBarangay } from '@/lib/hydrographData'
 import { loadFsiFactors, WEIGHT_SCHEME_LABEL, WEIGHT_SCHEME_WEIGHTS, type WeightScheme, type FactorWeights } from '@/lib/fsiFactorData'
 import { type SimulationParams } from '@/lib/simulationMode'
 import { simulateIsland, type IslandSimResult } from '@/lib/islandSimulation'
-import { logActivity } from '@/lib/activityLog'
+import { logActivity, type BarangayRiskEntry } from '@/lib/activityLog'
 
 const ALERT_LABELS: FsiLabel[] = ['Very Low', 'Low', 'Moderate', 'High', 'Very High']
 const SCHEMES = ['rainfall', 'terrain', 'equal'] as const
@@ -136,7 +137,13 @@ export default function SimulationModePanel({
   // Snapshot of exactly what the last completed run showed — what "Save
   // to Reports" actually saves (see this file's own header comment for
   // why this is a snapshot, not a re-read of the current form fields).
-  const [lastRun, setLastRun] = useState<{ params: SimulationParams; scheme: WeightScheme; scenarioName: string; alertCounts: Record<FsiLabel, number> } | null>(null)
+  const [lastRun, setLastRun] = useState<{
+    params: SimulationParams
+    scheme: WeightScheme
+    scenarioName: string
+    alertCounts: Record<FsiLabel, number>
+    barangayBreakdown: BarangayRiskEntry[]
+  } | null>(null)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
 
   useEffect(() => {
@@ -178,7 +185,7 @@ export default function SimulationModePanel({
     const effectiveScenarioName = scenarioNameOverride ?? scenarioName
     setRunning(true)
     const weights = weightsOverride ?? (scheme === 'rainfall' ? undefined : WEIGHT_SCHEME_WEIGHTS[scheme])
-    Promise.all([loadBasinHydrographs(), loadFsiFactors()]).then(([hydrographData, factorData]) => {
+    Promise.all([loadBasinHydrographs(), loadFsiFactors(), loadBarangays()]).then(([hydrographData, factorData, barangayList]) => {
       const results = simulateIsland(hydrographData, factorData, params, DT_HOURS, TOTAL_WINDOW_HOURS, weights)
       setRunning(false)
       setLastResults(results)
@@ -190,9 +197,23 @@ export default function SimulationModePanel({
       const counts: Record<FsiLabel, number> = { 'Very Low': 0, Low: 0, Moderate: 0, High: 0, 'Very High': 0 }
       for (const r of results.values()) counts[r.simulatedLabel] = (counts[r.simulatedLabel] ?? 0) + 1
 
+      // Per-barangay breakdown for the PDF export (AdminReportsTab.tsx's
+      // downloadReportPdf groups these by label, then municipality) — built
+      // from the already-loaded, already-mojibake-fixed barangay list
+      // (lib/dashboardData.ts) joined against this run's own results by
+      // key, not re-derived from the key string itself. Skips a barangay
+      // with no entry in `results` (shouldn't happen — simulateIsland
+      // covers every key in factorData.barangays — but a silent skip here
+      // is safer than a crash if that ever drifts).
+      const barangayBreakdown: BarangayRiskEntry[] = []
+      for (const b of barangayList) {
+        const r = results.get(b.key)
+        if (r) barangayBreakdown.push({ key: b.key, name: b.barangay, municipality: b.municipality, label: r.simulatedLabel })
+      }
+
       // Snapshot this run (not a log write) — see this file's own header
       // comment for why saving is now a separate, explicit action.
-      setLastRun({ params, scheme, scenarioName: effectiveScenarioName, alertCounts: counts })
+      setLastRun({ params, scheme, scenarioName: effectiveScenarioName, alertCounts: counts, barangayBreakdown })
       setSaveState('idle')
     })
   }
@@ -203,7 +224,7 @@ export default function SimulationModePanel({
   async function saveToReports() {
     if (!lastRun) return
     setSaveState('saving')
-    const { params, scheme: runScheme, scenarioName: runScenarioName, alertCounts: runAlertCounts } = lastRun
+    const { params, scheme: runScheme, scenarioName: runScenarioName, alertCounts: runAlertCounts, barangayBreakdown: runBreakdown } = lastRun
     const summary = `${runScenarioName ? `${runScenarioName}: ` : ''}${params.minRate}-${params.maxRate}mm/hr rain, ${params.durationHours}h duration (${WEIGHT_SCHEME_LABEL[runScheme]})`
     const ok = await logActivity('simulation_run', summary, {
       minRate: params.minRate,
@@ -212,6 +233,7 @@ export default function SimulationModePanel({
       scheme: runScheme,
       scenarioName: runScenarioName,
       alertCounts: runAlertCounts,
+      barangayBreakdown: runBreakdown,
     })
     setSaveState(ok ? 'saved' : 'error')
   }
