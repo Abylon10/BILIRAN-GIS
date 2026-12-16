@@ -23,6 +23,12 @@
 // WITHOUT auto-running it (the admin reviews/tweaks, then starts it
 // themselves) — a direct, explicit choice, not the same thing
 // externalTrigger's tap-to-simulate already does.
+//
+// "Download PDF" (per card, not a whole-list export) opens a separate,
+// print-only page for that one report and calls the browser's own
+// print() on it — see downloadReportPdf() below. No new dependency: the
+// admin's print dialog is the PDF generator, via its "Save as PDF"
+// destination.
 
 'use client'
 
@@ -49,6 +55,72 @@ export interface SimulationPrefill {
 type SimulationRunEntry = Extract<ActivityLogEntry, { actionType: 'simulation_run' }>
 function isSimulationRun(e: ActivityLogEntry): e is SimulationRunEntry {
   return e.actionType === 'simulation_run'
+}
+
+// Same escaping convention as lib/email.ts's own escapeHtml — these
+// strings (scenarioName, actorLabel) are admin-typed, not attacker
+// input, but this is a new-window document.write() just like that
+// email's HTML body, so the same care applies.
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+}
+
+// "Download PDF" opens a clean, single-report printable page in a new tab
+// and triggers the browser's own print dialog there — the admin picks
+// "Save as PDF" as the destination. No new dependency, and no change to
+// the on-screen card list (which still has its own buttons/layout that
+// shouldn't end up in the PDF). Scoped to exactly one report at a time,
+// not the full list — matches the per-card placement of this button.
+function downloadReportPdf(entry: SimulationRunEntry) {
+  const d = entry.details
+  // No 'noopener'/'noreferrer' here — this isn't navigating to an
+  // external URL (nothing to protect the opener from), and 'noopener'
+  // specifically makes window.open() return null, which would silently
+  // break the document.write() below on every call (confirmed directly:
+  // window.open('', '_blank', 'noopener,noreferrer') returns null in
+  // Chromium even for a same-origin blank window).
+  const w = window.open('', '_blank')
+  if (!w) return // popup blocked — nothing else this can fall back to
+
+  const title = d.scenarioName || 'Untitled scenario'
+  const rows = ALERT_LABELS.map(
+    (label) =>
+      `<tr><td>${escapeHtml(label)}</td><td style="text-align:right;color:${urgencyTierColor(label)};font-weight:700;">${d.alertCounts[label] ?? 0}</td></tr>`
+  ).join('')
+
+  w.document.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(title)} — Simulation Report</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; padding: 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px 0; }
+  .meta { color: #555; font-size: 13px; margin-bottom: 24px; }
+  .row { display: flex; gap: 32px; margin-bottom: 20px; font-size: 13px; }
+  .row b { color: #111; }
+  table { border-collapse: collapse; width: 100%; max-width: 360px; }
+  td { padding: 6px 10px; border-bottom: 1px solid #ddd; font-size: 13px; }
+  .foot { margin-top: 32px; font-size: 11px; color: #888; }
+</style>
+</head>
+<body>
+  <h1>${escapeHtml(title)}</h1>
+  <div class="meta">${escapeHtml(new Date(entry.createdAt).toLocaleString())}${entry.actorLabel ? ' &middot; ' + escapeHtml(entry.actorLabel) : ''}</div>
+  <div class="row">
+    <div>Rain: <b>${d.minRate}&ndash;${d.maxRate} mm/hr</b></div>
+    <div>Duration: <b>${d.durationHours}h</b></div>
+    <div>Weighting: <b>${escapeHtml(WEIGHT_SCHEME_LABEL[d.scheme])}</b></div>
+  </div>
+  <table><tbody>${rows}</tbody></table>
+  <div class="foot">Biliran Flood Risk Monitor &mdash; Simulation Report, generated ${escapeHtml(new Date().toLocaleString())}</div>
+  <script>
+    window.onload = function () { window.print(); };
+    window.onafterprint = function () { window.close(); };
+  </script>
+</body>
+</html>`)
+  w.document.close()
 }
 
 export default function AdminReportsTab({ onLoadIntoSimulation }: { onLoadIntoSimulation: (prefill: SimulationPrefill) => void }) {
@@ -106,21 +178,31 @@ export default function AdminReportsTab({ onLoadIntoSimulation }: { onLoadIntoSi
                   {entry.actorLabel ? ` · ${entry.actorLabel}` : ''}
                 </p>
               </div>
-              <button
-                type="button"
-                className="bfw-btn shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold"
-                onClick={() =>
-                  onLoadIntoSimulation({
-                    minRate: d.minRate,
-                    maxRate: d.maxRate,
-                    durationHours: d.durationHours,
-                    scheme: d.scheme,
-                    scenarioName: d.scenarioName,
-                  })
-                }
-              >
-                Load into Simulation Mode
-              </button>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  className="rounded-full border px-3 py-1.5 text-xs font-semibold"
+                  style={{ borderColor: 'var(--card-border)', color: 'var(--text-strong)' }}
+                  onClick={() => downloadReportPdf(entry)}
+                >
+                  Download PDF
+                </button>
+                <button
+                  type="button"
+                  className="bfw-btn rounded-full px-3 py-1.5 text-xs font-semibold"
+                  onClick={() =>
+                    onLoadIntoSimulation({
+                      minRate: d.minRate,
+                      maxRate: d.maxRate,
+                      durationHours: d.durationHours,
+                      scheme: d.scheme,
+                      scenarioName: d.scenarioName,
+                    })
+                  }
+                >
+                  Load into Simulation Mode
+                </button>
+              </div>
             </div>
 
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs" style={{ color: 'var(--text-soft)' }}>

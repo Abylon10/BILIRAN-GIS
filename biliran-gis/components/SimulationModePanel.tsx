@@ -56,13 +56,15 @@ const SCHEMES = ['rainfall', 'terrain', 'equal'] as const
 const DEFAULT_MIN_RATE = 5
 const DEFAULT_MAX_RATE = 50
 const DEFAULT_DURATION_HOURS = 2
-const MAX_DURATION_HOURS = 24
+const MAX_DURATION_HOURS = 60
 // Matches MAX_DURATION_HOURS, not a separately-tuned number — the chart's
 // displayed window has to cover at least the longest storm an admin can
 // type, or a long duration's own ramp-down/hold phase would be cut off
 // before it ever becomes visible (confirmed: at the old 6h window with a
 // 12h duration cap, the ramp only ever reached its peak at the window's
-// own right edge, never showing the decline at all).
+// own right edge, never showing the decline at all). Raised 24 -> 60
+// the same way, for the same reason — this constant carries both changes
+// through automatically, no second hardcoded window to find.
 const TOTAL_WINDOW_HOURS = MAX_DURATION_HOURS
 const DT_HOURS = 1 / 12 // 5 minutes — matches the real storm's step, so axes line up
 

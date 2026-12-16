@@ -1919,7 +1919,7 @@ hydrograph and factor breakdown, via the same `BarangayList`/
 `BarangayDetailPanel` components the live dashboard uses, reused as-is)
 plus a "Simulation Mode" button that opens a slide-out sidebar containing
 `components/SimulationModePanel.tsx`. There an admin types a min/max rain
-rate (mm/hr) and a storm duration (hours, capped at 12 via both the
+rate (mm/hr) and a storm duration (hours, capped at 60 via both the
 input's `max` and a clamping `onChange`, plus an explicit `minRate >= 0 &&
 maxRate >= minRate && durationHours > 0` guard before "Start simulation"
 is even enabled — a bad input used to only break one barangay's chart; now
