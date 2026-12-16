@@ -13,15 +13,20 @@ import { supabase } from './supabase'
 import type { FsiLabel } from './dashboardData'
 import type { WeightScheme } from './fsiFactorData'
 
-// One barangay's simulated risk level for this run, plus enough context
-// (name, municipality) to print a "which barangay per municipality is at
-// this level" breakdown without a second fetch — AdminReportsTab.tsx's
-// downloadReportPdf groups these by label, then by municipality.
+// One barangay's simulated risk level (plus its underlying FSI score) for
+// this run, plus enough context (name, municipality) to print a "which
+// barangay per municipality is at this level, and what's its FSI" breakdown
+// without a second fetch — AdminReportsTab.tsx's downloadReportPdf groups
+// these by label, then by municipality.
 export interface BarangayRiskEntry {
   key: string
   name: string
   municipality: string
   label: FsiLabel
+  // The same simulatedFsi IslandSimResult already computes — not
+  // recomputed or rounded here, so the PDF shows exactly what Simulation
+  // Mode itself used to assign `label`.
+  fsi: number
 }
 
 // The structured payload a 'simulation_run' row's `details` column holds —

@@ -208,7 +208,7 @@ export default function SimulationModePanel({
       const barangayBreakdown: BarangayRiskEntry[] = []
       for (const b of barangayList) {
         const r = results.get(b.key)
-        if (r) barangayBreakdown.push({ key: b.key, name: b.barangay, municipality: b.municipality, label: r.simulatedLabel })
+        if (r) barangayBreakdown.push({ key: b.key, name: b.barangay, municipality: b.municipality, label: r.simulatedLabel, fsi: r.simulatedFsi })
       }
 
       // Snapshot this run (not a log write) — see this file's own header

@@ -30,9 +30,9 @@
 // admin's print dialog is the PDF generator, via its "Save as PDF"
 // destination. Besides the same rain/duration/weighting/alert-count
 // summary the on-screen card shows, the PDF also lists which barangay per
-// municipality landed at each risk level (breakdownSectionsHtml(), from
-// `details.barangayBreakdown` — see that field's own comment in
-// lib/activityLog.ts for why it's optional).
+// municipality landed at each risk level, and its own FSI score
+// (breakdownSectionsHtml(), from `details.barangayBreakdown` — see that
+// field's own comment in lib/activityLog.ts for why it's optional).
 
 'use client'
 
@@ -75,11 +75,12 @@ const BREAKDOWN_ORDER: FsiLabel[] = ['Very High', 'High', 'Moderate', 'Low', 'Ve
 
 // Groups one run's per-barangay results into "<label> (<count>)" sections,
 // each listing every municipality that has a barangay at that level with
-// its own barangay names — the answer to "which barangay per municipality
-// is at this level of risk," not just the aggregate count the on-screen
-// card already shows. `breakdown` is undefined for a report saved before
-// this field existed (see SimulationRunDetails' own comment) — rendered
-// as a plain note instead of silently showing nothing.
+// its own barangay names and FSI scores — the answer to "which barangay
+// per municipality is at this level of risk, and what's its FSI," not
+// just the aggregate count the on-screen card already shows. `breakdown`
+// is undefined for a report saved before this field existed (see
+// SimulationRunDetails' own comment) — rendered as a plain note instead
+// of silently showing nothing.
 function breakdownSectionsHtml(breakdown: BarangayRiskEntry[] | undefined): string {
   if (!breakdown || breakdown.length === 0) {
     return `<p style="font-size:12px;color:#888;margin-top:8px;">Per-barangay breakdown not available for this saved report.</p>`
@@ -90,21 +91,23 @@ function breakdownSectionsHtml(breakdown: BarangayRiskEntry[] | undefined): stri
     const entries = breakdown.filter((b) => b.label === label)
     if (entries.length === 0) continue
 
-    const byMuni = new Map<string, string[]>()
+    const byMuni = new Map<string, BarangayRiskEntry[]>()
     for (const e of entries) {
-      const names = byMuni.get(e.municipality) ?? []
-      names.push(e.name)
-      byMuni.set(e.municipality, names)
+      const list = byMuni.get(e.municipality) ?? []
+      list.push(e)
+      byMuni.set(e.municipality, list)
     }
 
     html += `<h2 style="font-size:14px;margin:18px 0 6px 0;color:${urgencyTierColor(label)};">${escapeHtml(label)} (${entries.length})</h2>`
     for (const muni of [...byMuni.keys()].sort()) {
-      const names = byMuni
+      // Highest FSI first within each municipality — same "most severe
+      // first" ordering this report already uses for its sections.
+      const parts = byMuni
         .get(muni)!
-        .sort()
-        .map((n) => escapeHtml(n))
+        .sort((a, b) => b.fsi - a.fsi)
+        .map((e) => `${escapeHtml(e.name)} (${e.fsi.toFixed(2)})`)
         .join(', ')
-      html += `<div style="font-size:12px;line-height:1.5;margin-bottom:4px;"><b>${escapeHtml(muni)}:</b> ${names}</div>`
+      html += `<div style="font-size:12px;line-height:1.5;margin-bottom:4px;"><b>${escapeHtml(muni)}:</b> ${parts}</div>`
     }
   }
   return html
